@@ -31,24 +31,8 @@ Other installed packages (`py4j`, `pluggy`, `iniconfig`, `packaging`, `Pygments`
 
 **Interpreter for Spark.** The CLIs and the test fixture set `PYSPARK_PYTHON` and `PYSPARK_DRIVER_PYTHON` to the venv's `python.exe` (`pin_python_env()` in `spark_session.py`), so Spark workers use the venv, not another Python.
 
-## Setup on macOS or Linux (bash)
-```bash
-# 1. Check the JDK (17, 21 or 25)
-java -version
-# 2. Create the venv from a Python 3.13.9 interpreter (no conda activation needed, only its python is called).
-#    Example: a conda env named "spark" holding Python 3.13.9; any 3.13.9 interpreter works.
-/opt/miniconda3/envs/spark/bin/python -m venv .venv
-.venv/bin/python --version      # must print: Python 3.13.9
-# 3. Install the pinned dependencies
-.venv/bin/python -m pip install -r requirements-dev.txt
-# 4. Tests (no Docker needed)
-.venv/bin/python -m pytest
-```
-Kafka runs through Docker with the Compose v2 plugin (`docker compose`). Docker Desktop or Colima both work. With Colima, install the plugin separately (`docker compose version` must work).
-Bash equivalents of the PowerShell scripts: `scripts/create-topics.sh`, `scripts/inspect-topic.sh`, `tests/end_to_end/run-end-to-end.sh [--generate-only]`.
-In the PowerShell examples below, replace the backtick line continuation with `\`, backslash paths with `/` paths, and `.\.venv\Scripts\python.exe` with `.venv/bin/python`. On macOS the e2e run folder is `$TMPDIR/e2e-<run_id>`. `HADOOP_HOME` and winutils are not needed.
-
-## Setup from a fresh clone (Windows PowerShell)
+**macOS or Linux:** see [README.macos.md](README.macos.md) for setup and bash commands. The sections below use Windows PowerShell.
+## Setup from a fresh clone (PowerShell)
 
 ```powershell
 # 1. Check the JDK (17, 21 or 25)
@@ -190,8 +174,8 @@ Tenant isolation is the highest priority, so it gets the most tests and is check
 - Config module: YAML/JSON load, full validation, serializer.
 - Processing job: parse and classify lines, exact routing, include and constant-field shaping, Isolation_Guard, Kafka publish keyed `<tenant_id>|<destination_id>`, rejected output, processing audit, Run_Summary, CLI.
 - File_Sink_Worker: Sink_Transform, Sink_Isolation_Check, deterministic JSONL files with atomic rename, DLQ on `delivery.file.dlq`, delivery audit, Worker_Summary, CLI.
-- Local Kafka (`docker-compose.yml`, `scripts/create-topics.ps1`, `scripts/inspect-topic.ps1`).
-- Tests: config properties, routing, isolation layers 1 to 3, write step, static scan, no-Docker acceptance, checkpoint restart. The `kafka` marker and broker fixtures exist; Kafka-marked tests are planned in task 12 and none are in the suite yet, so `pytest -m kafka` currently selects nothing.
+- Local Kafka (`docker-compose.yml`, `scripts/create-topics.ps1`/`.sh`, `scripts/inspect-topic.ps1`/`.sh`).
+- Tests: config properties, routing, isolation layers 1 to 3, write step, static scan, no-Docker acceptance, checkpoint restart. Kafka-marked tests (`-m kafka`): the acceptance test through the broker and the end-to-end test.
 
 ## Cut
 

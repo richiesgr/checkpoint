@@ -19,7 +19,7 @@ unmatched events round-robin over the keys without an enabled rule, so the expec
 destination follows from the counts. Field values come from the event number ``n`` plus a seeded
 random amount and note. Line order is shuffled with the fixed seed before splitting into files.
 
-Run by hand:  .\\.venv\\Scripts\\python.exe -m tests.end_to_end.generator
+Run by hand:  .venv/bin/python -m tests.end_to_end.generator  (Windows: .\\.venv\\Scripts\\python.exe)
 """
 from __future__ import annotations
 
@@ -182,7 +182,7 @@ def generate(run_dir: Path | None = None, run_id: str | None = None) -> Run:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Generate one end-to-end run directory.")
-    parser.add_argument("--run-dir", default=None, help="default: %%TEMP%%\\e2e-<run_id> (or $E2E_RUN_ROOT\\e2e-<run_id>)")
+    parser.add_argument("--run-dir", default=None, help="default: <system temp dir>/e2e-<run_id> (or $E2E_RUN_ROOT/e2e-<run_id>)")
     args = parser.parse_args(argv)
     run = generate(Path(args.run_dir) if args.run_dir else None)
     print(f"run_id={run.run_id}")

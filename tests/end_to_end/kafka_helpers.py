@@ -10,7 +10,7 @@ def end_offsets(bootstrap: str, topic: str) -> dict[TopicPartition, int]:
     consumer = KafkaConsumer(bootstrap_servers=bootstrap, enable_auto_commit=False)
     try:
         partitions = [TopicPartition(topic, p) for p in sorted(consumer.partitions_for_topic(topic) or [])]
-        assert partitions, f"topic {topic} does not exist; run scripts/create-topics.ps1"
+        assert partitions, f"topic {topic} does not exist; run scripts/create-topics.sh (or .ps1)"
         return consumer.end_offsets(partitions)
     finally:
         consumer.close()

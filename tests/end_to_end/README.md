@@ -22,6 +22,7 @@ Topics are shared per destination kind (`delivery.file`, `delivery.file.dlq`), n
 Only the file destination is exercised.
 
 ## Run
+On macOS or Linux use `tests/end_to_end/run-end-to-end.sh [--generate-only]` (see `README.macos.md`). Run folders are then in `$TMPDIR/e2e-<run_id>`.
 
 ```powershell
 # Full run: starts the broker if needed, creates the topics, runs the test
