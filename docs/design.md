@@ -1,133 +1,133 @@
-﻿# Event Forwarding: Design
+# Event Forwarding: Design
 
 ## Architecture
 
-A Spark job filters landing-zone events by per-tenant rules and publishes to Kafka. Workers write to customer destinations.
+A Spark job reads the landing zone, keeps only the events a tenant chose to forward, shapes them and publishes them to Kafka. One delivery component per destination kind reads Kafka and writes to the customer's system. Spark does the bulk filtering and file writing; Kafka-native consumers do the per-request delivery to endpoints we don't control.
 
 ```mermaid
 flowchart LR
-    LZ[Landing zone] --> SP[Spark processing job]
-    CF[Config] --> SP
-    SP --> K[(Kafka delivery.file / .http / .syslog)]
-    K --> FW[File_Sink_Worker, Spark]
-    K -.-> HW[HTTP worker]
-    K -.-> SW[Syslog worker]
-    FW --> FD[(Customer files)]
-    HW -.-> HD[Customer HTTP URL]
-    SW -.-> SD[Customer syslog]
-    FW --> DLQ[(delivery.file.dlq)]
-    SP --> AU[(Audit log)]
+    LZ[Landing zone<br/>all products, all tenants] --> SP[Processing job<br/>Spark]
+    CS[Config service<br/>+ portal] -.-> SP
+    CF[Config file] --> SP
+    SP --> KF[(delivery.file)]
+    SP -.-> KH[(delivery.http.*)]
+    SP -.-> KS[(delivery.syslog.*)]
+    KF --> FW[File sink<br/>Spark] --> FD[(Customer bucket)]
+    KH -.-> HW[HTTP delivery<br/>Kafka Connect] -.-> HD[Customer URL]
+    KS -.-> SW[Syslog delivery<br/>Kafka consumer] -.-> SD[Customer syslog]
+    FW --> DLQ[(DLQ and retry topics)]
+    SP --> AU[(Audit)]
     FW --> AU
 ```
 
-Solid lines are built, dotted lines are designed only.
+Solid lines are built; dotted lines are designed only.
 
-| Component | Status |
-|---|---|
-| Ingestion from the Landing_Zone | built |
-| Config file (JSON or YAML, read once) | built |
-| Config service and portal | designed only |
-| Routing, shaping, Isolation_Guard (Spark) | built |
-| Topics `delivery.file`, `delivery.file.dlq` | built |
-| Topics `.http`, `.syslog`, retry | designed only |
-| File_Sink_Worker (JSONL) | built |
-| HTTP and syslog workers | designed only |
-| Dead-letter topic / replay tooling | built / designed only |
-| Audit log (minimal) | built |
+| Component | Technology | Spark? | Why | Status |
+|---|---|---|---|---|
+| Processing job: parse, route, shape, Isolation_Guard, publish | Spark Structured Streaming, file source + checkpoint (Auto Loader on Databricks) | Yes | 2 to 6 TB/day of JSON to filter and reshape: stateless, columnar, embarrassingly parallel | Built |
+| Delivery buffer | Kafka, topics per destination kind and size tier | No | Decouples a slow customer from processing; retention gives replay | Built (`delivery.file`, `.dlq`) |
+| File sink (JSONL, Parquet) | Spark Structured Streaming reading Kafka | Yes | Batch writes to object storage we control; Parquet is columnar | Built (JSONL) |
+| HTTP delivery | Kafka Connect: HTTP sink connector for dedicated topics, custom `SinkTask` for the shared topic | **No** | One request per batch to 15,000 endpoints with their own timeouts, rate limits and failures. Spark fails a whole micro-batch for one bad endpoint and has no per-destination backoff or circuit breaker | Designed |
+| Syslog delivery | Long-running Kafka consumer (Confluent Parallel Consumer) | **No** | Persistent TLS connections per host and out-of-order, per-destination processing with safe offset commits | Designed |
+| Config service and portal | Service + Postgres, versioned snapshots to a compacted topic | No | Transactional, low-volume, user-facing | Designed (built: file read at start) |
+| Audit | JSON Lines (built); Delta table partitioned by date and tenant (designed) | Yes | Billions of rows a day need a big-data table | Built (minimal) |
 
-**Where Spark is used.** Both the processing job and the File_Sink_Worker use PySpark, because filtering, shaping and publishing 2 to 6 TB/day needs a distributed engine. Event code never collects rows to the driver or uses pandas or Python UDFs, since the driver would hit its memory limit. A static AST scan enforces this, and only the config module is exempt. Spark is not used for the small configuration (driver) or for decoupling delivery (Kafka). The HTTP and syslog worker technology is an open decision.
+**Processing.** One micro-batch: parse lines (malformed or missing `tenant_id` go to `rejected/` with a reason), join with the broadcast rules table on exact `(tenant_id, product, schema)`, keep the included `data` fields, add constant fields, run the Isolation_Guard, publish with key `<tenant_id>|<destination_id>`. The event path never collects rows to the driver and uses no pandas or Python UDFs; a static AST test enforces this. The build runs `availableNow`; production triggers every 60 s.
 
-**Landing_Zone read.** A Structured Streaming file source with a checkpoint replaces Databricks Auto Loader. The build runs `availableNow`. The full product triggers every 30 to 60 seconds.
+**HTTP (designed).** Batches of records per destination POSTed as NDJSON over HTTPS. Connect timeout 5 s, total 30 s. 2xx is delivered; 408, 429, 5xx and connection errors go to retry topics; other 4xx go to the DLQ. Cross-host redirects are not followed. Common HTTP sink connectors take one URL per connector, which fits dedicated topics (dozens of connectors) but not the long tail, so the shared topic uses a small custom `SinkTask` that routes by destination.
 
-**HTTP (designed only).** Tenant B's intended target is HTTP; the build delivers tenant B to a file destination. A worker reads `delivery.http` and POSTs one event as `application/json`, or two or more as `application/x-ndjson`. Connect timeout defaults to 5 s (1 to 30 s), total timeout to 30 s (5 to 120 s). 2xx is delivered. 408, 429, 5xx and connection failures retry through `delivery.http.retry` with backoff and jitter. Other 4xx go to `delivery.http.dlq`. Redirects to another scheme, host or port are not followed.
+**Syslog (designed).** RFC 5424 messages over TLS (RFC 5425) with octet-counting framing. APP-NAME is `product`, MSGID is `schema`, STRUCTURED-DATA holds `tenant_id` and `event_id`, MSG is the JSON payload. Messages over 8 KB are dead-lettered.
 
-**Syslog (designed only).** A worker reads `delivery.syslog` and sends RFC 5424 over TCP with octet-counting framing. APP-NAME is `product`, MSGID is `schema`, STRUCTURED-DATA holds `tenant_id` and `event_id`, MSG is the JSON payload. Absent fields become `-`. Messages are capped at 8,192 bytes, and longer records are dead-lettered.
-
-**Few shared topics.** About 15,000 tenants x 3 products x 2 destinations is 90,000 to 100,000 topics if per destination, with several times more partitions. That strains broker metadata, controller recovery, file handles and operations. So topics are shared by destination kind, and tenant, product and destination travel in the key and value.
-
-**Key `<tenant_id>|<destination_id>`.** A destination always hashes to one partition, keeping its order and its records together in a batch, while destinations spread across partitions. The top 10 tenants still create a few hot partitions.
-
-**Head-of-line blocking.** A failing destination stalls its shared partition, because the batch fails and the checkpoint stays put. Designed mitigations: retry topics with delays, pausing a partition or moving a failing destination to retry, per-destination circuit breaker and rate limits, a bounded worker pool, and dedicated topics and partitions for top tenants.
-
-**Why a separate delivery query.** It decouples delivery from processing, isolates per-destination failures and lag, and gives idempotent output.
-
-| Option | Isolation control | Ops effort | Failure isolation |
-|---|---|---|---|
-| 1. Spark writes files directly | Full | Lowest | Poor: slow destination stalls the job |
-| 2. Kafka + custom workers (chosen) | Full, independent second check | Moderate | Good |
-| 3. Kafka + Kafka Connect file, S3, HTTP sinks | Weaker: ownership check needs a custom transform | Lowest ongoing | Good |
-
-Kafka Connect is designed only.
+**Topics.** A topic per tenant and destination would be 75,000+ topics, which breaks broker metadata and operations. Topics are therefore shared per destination kind, with tenant and destination in the key and value, and split by size tier (see Operating it). The key keeps each destination on one partition, so its records stay ordered and batch together.
 
 ## Data isolation
 
-Sending data to the wrong tenant is the worst failure, so three independent layers apply:
+Forwarding to the wrong tenant, or forwarding a product the tenant didn't choose, is the worst failure. Default deny and config validation come first, then three independent checks at different points in the flow.
 
-1. **Config validation and Isolation_Guard.** The loader rejects rules whose destination belongs to another tenant. A Spark anti-join before publishing keeps a record only if its tenant owns the destination and an enabled rule covers its product and schema. Violations are audited as `isolation_violation`, other records continue, and the run exits non-zero.
-2. **Sink_Isolation_Check.** The worker re-checks every message against its own copy of the config: the destination exists, the tenant owns it, and the key equals `<tenant_id>|<destination_id>`. Failures go unchanged to the DLQ, never to a file.
-3. **Path derivation.** Paths come only from the configured owner and destination id, never from message content. Each destination is written from its own filtered DataFrame.
+**Default deny and config validation.** Rules match exactly on `(tenant_id, product, schema)`, case-sensitive, no wildcards. An event with no enabled rule is dropped, so e5 (identity) and e4 (no tenant) never leave. The loader rejects any rule whose destination belongs to another tenant, any path outside the output root, calculated fields and literal secrets.
 
-**Tests.** Property tests cover layer 1 (random multi-tenant inputs), layer 2 (tampered messages), paths and config rejection. A scenario test runs the five-event example, and a test checks unmatched events produce nothing.
+1. **Isolation_Guard** (`isolation_guard.py`, Spark, before publish). Keeps a record only if its tenant owns the destination and an enabled rule for that tenant, product and schema references it. Anything else is audited as `isolation_violation`, never published, and the run exits non-zero.
+2. **Sink_Isolation_Check** (`sink_transform.py`, in every delivery component). The consumer does not trust Kafka. It re-checks each message against its own copy of the config: the destination exists, the tenant owns it, and the key equals `<tenant_id>|<destination_id>`. Failures go unchanged to the DLQ.
+3. **Path derivation** (`file_sink_write.py`). Output paths come only from the configured owner and destination id, never from message content.
 
-**Audit.** Spark and the worker write JSON Lines with `event_id`, tenant, product, schema, decision, reason and destination, never payload, so one event can be traced end to end.
+**Residual risks, stated.** Checks 2 and 3 are independent in code but read the same config, so the config is the trust root: the portal authorizes every write per tenant, changes are versioned and audited, and each audit record carries the config version. The pipeline trusts the `tenant_id` set by the producing product; that is the upstream contract, backed by authenticated writers per product. For HTTP, destinations are verified with a challenge request before activation, and private, loopback and metadata IP ranges are blocked after DNS resolution (SSRF).
 
-**Security reviewer steps**
-1. `isolation_guard.py`: the predicate matches tenant, product, schema and destination before publishing.
-2. `sink_transform.py`: the check precedes any deliverable row, and the owner table comes from config.
-3. `file_sink_write.py`: paths use only the loop's configured tenant and destination.
-4. Run the isolation and acceptance tests: other tenants' directories stay empty.
-5. After a tampered run, find `isolation_violation` in the audit and the DLQ.
+**Tests.** Property tests generate random multi-tenant configs and events and assert that the Isolation_Guard never publishes a record to a destination its tenant doesn't own (check 1), that tampered keys and values reach only the DLQ (check 2), that paths stay inside their tenant's directory (check 3), and that invalid configs are rejected. Acceptance tests run e1 to e5 with and without Kafka, and an end-to-end test runs 10 tenants and 1,170 events and checks exact counts per directory. Each property example runs a Spark job, so CI uses few examples; next step is to extract the predicates as pure functions and run thousands of examples without Spark.
+
+**Audit.** Spark and the sink write one record per decision with `event_id`, tenant, product, schema, decision, reason and destination, never the payload, so one event can be traced end to end. An `isolation_violation` pages on-call immediately.
+
+**For a security reviewer.** Read the three predicates (`isolation_guard.py`, `sink_transform.py`, `file_sink_write.py`), run the isolation and acceptance tests, publish a tampered message and find it in the DLQ and the audit, and confirm no other tenant's directory changed.
 
 ## Operating it
 
-Delivery is at-least-once end to end. The Spark Kafka sink can republish. File output for a replayed offset range is idempotent through deterministic names. A batch re-read with different offsets after a crash can duplicate records. Customers deduplicate on `event_id`. We do not claim exactly-once.
+Delivery is at-least-once. The Kafka sink can republish a batch after a crash, and file names are deterministic per offset range so a replay overwrites the same file. Customers deduplicate on `event_id`.
 
-- **Slow or unreachable destinations.** Messages wait in Kafka, so only that destination's lag grows. A failed write is cleaned up and dead-lettered while other destinations continue. Retry topics, time budget and circuit breaker are designed only.
-- **Noisy tenant.** Kafka absorbs bursts. Rate limits and dedicated partitions are designed only.
-- **Configuration mistakes.** The whole config is rejected at start with every error listed, before any read.
-- **Poison events.** Malformed lines go to the rejected output with a reason. Bad Kafka messages go to the DLQ with reason header and original key and value. One bad event never blocks a batch.
-- **Duplicate delivery.** See above: dedupe on `event_id`.
-- **Backlog recovery.** Assumed retention is 7 days on `delivery.*`. Replay with a new sink checkpoint and explicit `startingOffsets` inside retention. Identical ranges overwrite their files. After a fix, republish from the DLQ.
-- **Monitoring per tenant.** Built: summaries per tenant and destination, and the audit log. Designed only: per-tenant lag, DLQ rate and latency alerts.
+**Noisy neighbors.** Two things can hurt tenants who share resources: a tenant with huge volume (the top 10 make about 60% of traffic) and a destination that is slow or down. Kafka itself gives no fairness between keys: a consumer reads a partition in order and commits one offset per partition. Fairness has to be built.
 
-**Config changes.** The build reads the file once, so a change applies on the next start. Production would use a database-backed service with a portal and near-real-time reload. Messages already in Kafka are delivered under the config of the worker consuming them. Events not yet routed use the new config. A disabled rule drops later events, and a deleted destination dead-letters its messages.
+| Option | Decision |
+|---|---|
+| Topic per tenant | Rejected: 75,000+ topics |
+| Several Kafka clusters by tenant (cells) | Later: limits blast radius, but a dead endpoint still blocks its neighbours inside a cell; one cluster handles 3x |
+| **Topics by size tier** | **Chosen for volume.** Each top tenant (above about 1% of volume, 20 to 50 tenants) gets its own topic per destination kind and its own consumer; everyone else shares one. The processing job picks the topic from a tier field in the config. A very large destination is spread over N sub-keys (`tenant|dest|0..N`), ordered per sub-key only |
+| **Per-destination control in the shared consumer** | **Chosen for slow destinations.** See below |
+
+On the shared topic, the HTTP and syslog consumers do not process strictly in order:
+
+- Records go into a bounded queue per destination (for example 8 requests in flight). Other destinations keep flowing.
+- Each destination has a token-bucket rate limit and honours `Retry-After`.
+- After N failures a destination's circuit breaker opens. Its new records are written to `retry.1m`, then `retry.10m`, then `retry.1h`, and count as handled, so the partition's offset advances. After 24 hours they go to the DLQ and the tenant sees it in the portal.
+- Offsets are committed only up to the oldest record not yet delivered or moved. A stuck record waits at most the 30 s timeout. A crash can redeliver, never lose.
+- If queues are still full (a healthy but slow destination), the consumer pauses the partition and alerts. That is why big tenants need their own topic.
+
+The Spark file sink writes to storage we control, so slow customers don't apply; `maxOffsetsPerTrigger` caps micro-batch size so a burst can't produce a 10-minute batch. A failed write for one destination is cleaned up and dead-lettered while the others continue (built).
+
+| Failure | Handling |
+|---|---|
+| Malformed event or missing tenant | Rejected output with a reason; never blocks a batch (built) |
+| Bad Kafka message | DLQ with reason header and original key and value (built) |
+| Config error | Built: whole config rejected at start with every error listed. Production: validated per tenant at save time; at load, only that tenant's rules are quarantined, so one tenant can't stop 15,000 |
+| Config change | Built: applies on restart. Production: workers reload a versioned snapshot between batches. In-flight messages are delivered under the consumer's current config; a removed destination dead-letters them |
+| Payload schema change | A missing included field is omitted; alert on jumps in rejected or empty payloads per product and schema |
+| Backlog or bad deploy | 7-day retention on `delivery.*`. Replay with a new checkpoint and explicit `startingOffsets`; republish from the DLQ after a fix; re-forward older days with a Spark batch job over the landing zone |
+| Monitoring | Built: per-tenant summaries and audit. Designed: per-tenant latency (event time to acknowledgement), lag per topic, DLQ rate, breaker state; alert when a shared topic's p99 passes 3 minutes |
 
 ## Scale and cost
 
-**40,000 events/s** (about 3.5 billion a day) works with about 50 partitions on `delivery.file` and scaled-out Spark. The first failure is Kafka partition count and broker throughput on hot partitions. The top 10 tenants send about 60% (24,000 events/s) through the few partitions their keys hash to. Those saturate while others idle. Fix with more partitions and dedicated topics.
+Assumptions: about 1 KB per event; a tenant forwards about 20% of its landed volume (2 to 5 of 10 to 30 products).
 
-**120,000 events/s** pushes hot partitions past per-partition limits and creates many small files. Add partitions, brokers, workers and dedicated top-tenant topics.
+| | Today | 3x |
+|---|---|---|
+| Landing zone read | 2 TB/day, 23 MB/s average, about 40 MB/s at peak | 6 TB/day, about 120 MB/s at peak |
+| Forwarded to Kafka (x1.5 for several destinations) | about 12 MB/s at peak | about 36 MB/s at peak |
+| Largest single tenant (say 15% of forwarded) | about 2 MB/s | about 6 MB/s |
 
-**Cost drivers, ranked:** (1) Spark compute, (2) Kafka brokers and retention storage, (3) customer storage writes and small files, (4) egress, (5) audit and monitoring storage.
+Kafka load is small because only forwarded data enters it; by this estimate a 3-broker cluster with about 50 partitions per shared topic covers 3x. The processing job is the big consumer of compute, since it parses everything to keep a fifth of it; it scales horizontally.
 
-**5-minute budget.** Read trigger 60 s, processing 60 s, Kafka 5 s, worker trigger 60 s, write 30 s: about 3.5 minutes.
+**What breaks first.** (1) Delivery throughput of the largest destinations: one key sits on one partition, read by one consumer, sending to one endpoint. At 3x a big tenant's HTTP endpoint or a single consumer thread can't keep up. Fix: dedicated topics, sub-keys, more consumers. (2) The built file sink loops over every configured destination and launches one Spark write each; at 15,000 tenants that is tens of thousands of writes per batch. Fix: one `partitionBy(tenant_id, destination_id)` write per batch, then a commit step that maps only configured paths. (3) Small files: most tenants send under 1 GB/day, so a file per minute per destination is tiny. Fix: roll files by size or 5 minutes, whichever first, within the latency budget.
 
-**Kafka ACLs (designed only).** The Spark principal writes only `delivery.*`. Each worker kind's principal reads only its topic and writes only its retry and DLQ topics. Customers get no Kafka access.
+**Cost drivers, ranked.** (1) Spark compute to read and parse all landed data. Partition the landing zone by product and date and prune products nobody forwards; this is the largest saving. (2) Egress to customers, proportional to forwarded volume x destinations. (3) Kafka brokers and 7-day retention, modest at these rates. (4) Storage writes and small files. (5) Audit: write one row per forwarded, rejected or violating event, and counts only for default-deny drops.
+
+**Latency budget (5 minutes).** Landing trigger 60 s + processing 60 s + Kafka 5 s + delivery batch 60 s + write or send 30 s is about 3.5 minutes. Records in retry topics are outside the budget by definition and are visible as such per tenant.
 
 ## Scope
 
-**Built**
-- Config validation, default-deny routing, field include, constant fields.
-- Spark processing with checkpoint, Isolation_Guard, Kafka publish.
-- Spark File_Sink_Worker: JSONL, DLQ, deterministic names, second isolation check.
-- Minimal audit, summaries, docker-compose Kafka, isolation tests.
+**Built.** Config load and validation; default-deny exact routing; include fields and constant fields; Spark processing with checkpoint, Isolation_Guard and Kafka publish; Spark file sink with Sink_Isolation_Check, deterministic JSONL files, atomic rename and DLQ; minimal audit and summaries; local Kafka; tests at every isolation layer, acceptance and end to end.
 
-**Cut, with reasons**
-- HTTP and syslog workers: about 5 hours available, isolation first.
-- Parquet: JSONL proves the pattern.
-- Replay tooling, lag monitoring: offsets and DLQ suffice for now.
-- Calculated fields: an expression language adds risk.
+**Deviation from the acceptance scenario.** e3 should reach tenant B's HTTP or syslog destination. HTTP delivery is not built, so the sample config delivers e3 to tenant B's file destination; the HTTP destination is in the config, commented out. The isolation checks are the same for every destination kind, so the HTTP consumer reuses Sink_Isolation_Check unchanged.
 
-**Next week**
-- HTTP worker with retries, then syslog.
-- Per-tenant lag monitoring and replay tooling.
-- Dedicated top-tenant partitions.
-- Config service with reload.
+**Cut, and how I would build it.**
 
-Only constant added columns (a fixed string, number or boolean) are supported, and calculated fields are cut.
+| Cut | How | Spark? |
+|---|---|---|
+| HTTP delivery | Kafka Connect as above; Sink_Isolation_Check in the `SinkTask` (or an SMT for off-the-shelf connectors) | No |
+| Syslog delivery | Kafka consumer service as above | No |
+| Parquet | Same Spark file sink, partitioned write | Yes |
+| Calculated fields | Whitelisted expression grammar validated on save, compiled to native Spark `Column` expressions; no `eval`, no UDF | Yes, inside processing |
+| Config service, portal, live reload | Service + Postgres; versioned snapshot topic read between batches | No |
+| Retry topics, replay tool | In the delivery consumers; a small CLI republishes a DLQ range | No (backfill: Spark batch) |
+| Per-tenant monitoring | Lag exporter and consumer metrics to Prometheus; daily per-tenant report on the audit table | No (report: Spark) |
+| Kafka ACLs, secrets | One principal per component; credentials in a vault, referenced by id | No |
 
-**Default_Deny.** An event is forwarded only when an enabled rule matches its exact tenant, product and schema. "Forward all data" is not a pipeline feature.
+**Why these cuts.** About 5 hours: I built isolation and one destination fully end to end rather than three destinations partly. Calculated fields need a safe expression language, which is risk I didn't want in a short build.
 
-**Portal assumption.** The portal and config updates are out of scope. The portal is assumed to expand "all my products" into explicit per-product and per-schema rules.
-
-**Wildcard risk.** A wildcard rule is a possible extension. New products would be forwarded without explicit opt-in. `tenant_id` is never a wildcard.
+**Next week.** HTTP delivery with retries and circuit breakers, then syslog; size tiers and per-tenant lag monitoring; the partitioned file write; the config service with reload.
