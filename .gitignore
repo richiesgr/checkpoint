@@ -17,3 +17,4 @@ kafka_data/
 .env
 .env.*
 .history/
+.DS_Store
