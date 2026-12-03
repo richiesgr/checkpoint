@@ -1,7 +1,7 @@
 """Unit tests for the Isolation_Guard (task 4.4). Property test is task 4.8."""
 from __future__ import annotations
 
-from event_forwarding.config_model import (
+from event_forwarding.common.config_model import (
     Config,
     Destination,
     KafkaSettings,
@@ -9,7 +9,7 @@ from event_forwarding.config_model import (
     build_destination_owner_df,
     build_rules_df,
 )
-from event_forwarding.isolation_guard import ISOLATION_VIOLATION, apply_isolation_guard
+from event_forwarding.processing.isolation_guard import ISOLATION_VIOLATION, apply_isolation_guard
 
 A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"

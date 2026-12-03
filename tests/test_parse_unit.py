@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from event_forwarding.pipeline import parse_events
+from event_forwarding.processing.pipeline import parse_events
 
 TENANT = "3F2B8C1E-7A4D-4E9B-9C1A-2D5E6F7A8B90"
 

@@ -21,7 +21,7 @@ Legend: solid arrows are built and tested. Dashed arrows and grey boxes are desi
 
 ## Graph 1: processing job (landing zone to Kafka)
 
-Entry point: `python -m event_forwarding.cli_spark`.
+Entry point: `python -m event_forwarding.processing.cli_spark`.
 
 ```mermaid
 flowchart TD
@@ -76,7 +76,7 @@ flowchart TD
 
 ## Graph 2: Kafka topics and the File_Sink_Worker
 
-Entry point: `python -m event_forwarding.cli_file_sink_worker`.
+Entry point: `python -m event_forwarding.file_sink.cli_file_sink_worker`.
 
 ### 2a. Kafka topic layout
 
@@ -214,6 +214,6 @@ flowchart TD
 
 | Stage | Modules |
 |---|---|
-| Stage 1, processing | `cli_spark`, `pipeline`, `envelope_schema`, `isolation_guard`, `kafka_publish`, `summary_spark` |
-| Stage 2, File_Sink_Worker | `cli_file_sink_worker`, `sink_transform`, `file_sink_write`, `audit_worker`, `summary_worker` |
-| Shared | `config_model`, `audit_spark`, `spark_session`, `kafka_util`, `log_util` |
+| Stage 1, processing (`event_forwarding/processing/`) | `cli_spark`, `pipeline`, `envelope_schema`, `isolation_guard`, `kafka_publish`, `summary_spark` |
+| Stage 2, File_Sink_Worker (`event_forwarding/file_sink/`) | `cli_file_sink_worker`, `sink_transform`, `file_sink_write`, `audit_worker`, `summary_worker` |
+| Shared (`event_forwarding/common/`) | `config_model`, `audit_spark`, `spark_session`, `kafka_util`, `log_util` |

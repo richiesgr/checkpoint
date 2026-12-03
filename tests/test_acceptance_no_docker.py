@@ -14,10 +14,10 @@ from pathlib import Path
 import pytest
 from pyspark.sql import functions as F
 
-from event_forwarding.config_model import build_destination_owner_df, load_config
-from event_forwarding.file_sink_write import process_micro_batch
-from event_forwarding.pipeline import build_publish_ready
-from event_forwarding.sink_transform import sink_transform
+from event_forwarding.common.config_model import build_destination_owner_df, load_config
+from event_forwarding.file_sink.file_sink_write import process_micro_batch
+from event_forwarding.processing.pipeline import build_publish_ready
+from event_forwarding.file_sink.sink_transform import sink_transform
 
 ROOT = Path(__file__).resolve().parent.parent
 A = "3f2b8c1e-7a4d-4e9b-9c1a-2d5e6f7a8b90"

@@ -22,11 +22,11 @@ from typing import Callable
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
-from event_forwarding.audit_worker import delivered_audit_rows, write_delivery_audit
-from event_forwarding.audit_spark import build_audit_rows
-from event_forwarding.config_model import Config, build_destination_owner_df, destination_output_dir
-from event_forwarding.log_util import get_logger, remove_staging_dir
-from event_forwarding.sink_transform import DECISION_DEAD_LETTERED, sink_transform
+from event_forwarding.file_sink.audit_worker import delivered_audit_rows, write_delivery_audit
+from event_forwarding.common.audit_spark import build_audit_rows
+from event_forwarding.common.config_model import Config, build_destination_owner_df, destination_output_dir
+from event_forwarding.common.log_util import get_logger, remove_staging_dir
+from event_forwarding.file_sink.sink_transform import DECISION_DEAD_LETTERED, sink_transform
 
 log = get_logger(__name__)
 

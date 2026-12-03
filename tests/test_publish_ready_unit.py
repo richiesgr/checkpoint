@@ -4,8 +4,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from event_forwarding.config_model import build_rules_df, load_config
-from event_forwarding.pipeline import build_publish_ready, parse_events, route_events, shape_events
+from event_forwarding.common.config_model import build_rules_df, load_config
+from event_forwarding.processing.pipeline import build_publish_ready, parse_events, route_events, shape_events
 
 A = "3f2b8c1e-7a4d-4e9b-9c1a-2d5e6f7a8b90"
 

@@ -16,9 +16,9 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from event_forwarding.config_model import ConfigError, load_config
-from event_forwarding.kafka_util import BrokerUnreachableError, require_broker
-from event_forwarding.log_util import configure_logging, get_logger, read_total_counters
+from event_forwarding.common.config_model import ConfigError, load_config
+from event_forwarding.common.kafka_util import BrokerUnreachableError, require_broker
+from event_forwarding.common.log_util import configure_logging, get_logger, read_total_counters
 
 log = get_logger(__name__)
 
@@ -55,8 +55,8 @@ def _run_audit(spark, audit_root: str, since: datetime):
     from pyspark.sql import functions as F
     from pyspark.sql.types import StringType, StructField, StructType
 
-    from event_forwarding.audit_spark import AUDIT_FIELDS
-    from event_forwarding.audit_worker import delivery_audit_path
+    from event_forwarding.common.audit_spark import AUDIT_FIELDS
+    from event_forwarding.file_sink.audit_worker import delivery_audit_path
 
     schema = StructType([StructField(name, StringType()) for name in AUDIT_FIELDS])
     audit_dir = Path(delivery_audit_path(audit_root))
@@ -78,9 +78,9 @@ def run_worker(spark, config, checkpoint: str | Path, starting_offsets: str = "e
     """
     from pyspark.sql import functions as F
 
-    from event_forwarding.file_sink_write import process_micro_batch
-    from event_forwarding.sink_transform import REASON_ISOLATION
-    from event_forwarding.summary_worker import build_worker_summary, worker_summary_path, write_worker_summary
+    from event_forwarding.file_sink.file_sink_write import process_micro_batch
+    from event_forwarding.file_sink.sink_transform import REASON_ISOLATION
+    from event_forwarding.file_sink.summary_worker import build_worker_summary, worker_summary_path, write_worker_summary
 
     bootstrap = config.kafka.bootstrap_servers
     started = datetime.now(timezone.utc) - timedelta(seconds=1)
@@ -154,7 +154,7 @@ def main(argv: list[str] | None = None) -> int:
     except (BrokerUnreachableError, ValueError) as exc:
         return _fail(str(exc))
 
-    from event_forwarding.spark_session import build_spark
+    from event_forwarding.common.spark_session import build_spark
 
     spark = build_spark(app_name="event-forwarding-file-sink-worker")
     try:

@@ -17,8 +17,8 @@ from pathlib import Path
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
-from event_forwarding.audit_spark import AUDIT_FIELDS, build_audit_rows
-from event_forwarding.log_util import remove_staging_dir
+from event_forwarding.common.audit_spark import AUDIT_FIELDS, build_audit_rows
+from event_forwarding.common.log_util import remove_staging_dir
 
 DELIVERY_AUDIT_DIR = "delivery"
 DECISION_DELIVERED = "delivered"

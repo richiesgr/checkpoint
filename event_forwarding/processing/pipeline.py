@@ -13,7 +13,7 @@ from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 from pyspark.sql.types import LongType, StringType, StructField, StructType
 
-from event_forwarding.envelope_schema import (
+from event_forwarding.processing.envelope_schema import (
     ENVELOPE_FIELDS,
     REASON_INVALID_DATA,
     REASON_INVALID_TENANT_ID,
@@ -21,7 +21,7 @@ from event_forwarding.envelope_schema import (
     REASON_MISSING_ENVELOPE_FIELD,
     UUID_REGEX,
 )
-from event_forwarding.log_util import get_logger, read_total_counters
+from event_forwarding.common.log_util import get_logger, read_total_counters
 
 log = get_logger(__name__)
 
@@ -137,7 +137,7 @@ def route_events(
     ``no_matching_rule``, ``destination_kind_not_built`` or, when ``rejected_df`` (from
     ``parse_events``) is given, ``invalid_tenant_id`` for the rejected rows with that reason.
     """
-    from event_forwarding.audit_spark import build_audit_rows
+    from event_forwarding.common.audit_spark import build_audit_rows
 
     active = F.broadcast(
         rules_df.where(F.col("enabled")).select(
@@ -272,9 +272,9 @@ def build_publish_ready(text_df: DataFrame, config) -> tuple[DataFrame, DataFram
     audit rows (``no_matching_rule``, ``destination_kind_not_built``, ``invalid_tenant_id``,
     ``isolation_violation``) with no payload. Used by both tests and ``foreachBatch``.
     """
-    from event_forwarding.config_model import build_destination_owner_df, build_rules_df
-    from event_forwarding.isolation_guard import apply_isolation_guard
-    from event_forwarding.kafka_publish import add_publish_columns
+    from event_forwarding.common.config_model import build_destination_owner_df, build_rules_df
+    from event_forwarding.processing.isolation_guard import apply_isolation_guard
+    from event_forwarding.processing.kafka_publish import add_publish_columns
 
     spark = text_df.sparkSession
     rules_df = build_rules_df(spark, config)
@@ -340,7 +340,7 @@ def find_unreadable_files(landing_zone: str | Path) -> list[str]:
 
 
 def _summary_schema() -> StructType:
-    from event_forwarding.summary_spark import COUNTERS
+    from event_forwarding.processing.summary_spark import COUNTERS
 
     return StructType(
         [StructField(n, StringType()) for n in ("scope", "tenant_id", "destination_id")]
@@ -350,7 +350,7 @@ def _summary_schema() -> StructType:
 
 def _aggregate_summary_parts(spark, parts_dir: str) -> DataFrame:
     """Sum the per-batch Run_Summary parts of this run with Spark (zero counters when none)."""
-    from event_forwarding.summary_spark import COUNTERS, SCOPE_TOTAL, SUMMARY_COLUMNS
+    from event_forwarding.processing.summary_spark import COUNTERS, SCOPE_TOTAL, SUMMARY_COLUMNS
 
     parts = spark.read.schema(_summary_schema()).json(parts_dir)
     sums = [F.coalesce(F.sum(F.col(c)), F.lit(0)).cast("long").alias(c) for c in COUNTERS]
@@ -388,9 +388,9 @@ def run_processing(
     Run_Summary. The caller exits non-zero when the result has an isolation violation or an
     unreadable file.
     """
-    from event_forwarding.audit_spark import write_processing_audit
-    from event_forwarding.isolation_guard import ISOLATION_VIOLATION
-    from event_forwarding.summary_spark import build_run_summary, run_summary_path, write_run_summary
+    from event_forwarding.common.audit_spark import write_processing_audit
+    from event_forwarding.processing.isolation_guard import ISOLATION_VIOLATION
+    from event_forwarding.processing.summary_spark import build_run_summary, run_summary_path, write_run_summary
 
     sink = batch_sink if batch_sink is not None else kafka_batch_sink(config.kafka.bootstrap_servers)
     landing = Path(landing_zone).resolve()

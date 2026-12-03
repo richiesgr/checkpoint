@@ -17,7 +17,7 @@ LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 
 def get_logger(name: str) -> logging.Logger:
-    """Logger under the package root, for example ``event_forwarding.pipeline``."""
+    """Logger under the package root, for example ``event_forwarding.processing.pipeline``."""
     short = name.rsplit(".", 1)[-1]
     return logging.getLogger(f"{LOGGER_ROOT}.{short}")
 

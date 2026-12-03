@@ -21,10 +21,10 @@ from pathlib import Path
 import pytest
 from kafka import KafkaConsumer, TopicPartition
 
-from event_forwarding.cli_file_sink_worker import run_worker
-from event_forwarding.config_model import load_config
-from event_forwarding.file_sink_write import DLQ_TOPIC
-from event_forwarding.pipeline import run_processing
+from event_forwarding.file_sink.cli_file_sink_worker import run_worker
+from event_forwarding.common.config_model import load_config
+from event_forwarding.file_sink.file_sink_write import DLQ_TOPIC
+from event_forwarding.processing.pipeline import run_processing
 
 pytestmark = pytest.mark.kafka
 

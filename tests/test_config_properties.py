@@ -13,7 +13,7 @@ import uuid
 import pytest
 from hypothesis import given, settings, strategies as st
 
-from event_forwarding.config_model import ConfigError, normalize_tenant_id, parse_config
+from event_forwarding.common.config_model import ConfigError, normalize_tenant_id, parse_config
 
 TENANT_A = "3f2b8c1e-7a4d-4e9b-9c1a-2d5e6f7a8b90"
 TENANT_B = "9d4e1a72-3c5b-4f8e-a1d2-6b7c8e9f0a13"

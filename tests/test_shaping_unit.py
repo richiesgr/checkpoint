@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import json
 
-from event_forwarding.config_model import parse_config
-from event_forwarding.pipeline import shape_events
+from event_forwarding.common.config_model import parse_config
+from event_forwarding.processing.pipeline import shape_events
 
 TENANT = "3f2b8c1e-7a4d-4e9b-9c1a-2d5e6f7a8b90"
 

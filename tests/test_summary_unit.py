@@ -4,14 +4,14 @@ import socket
 
 import pytest
 
-from event_forwarding.kafka_util import (
+from event_forwarding.common.kafka_util import (
     BrokerUnreachableError,
     parse_bootstrap_servers,
     probe_bootstrap_servers,
     require_broker,
 )
-from event_forwarding.summary_spark import build_run_summary, write_run_summary
-from event_forwarding.summary_worker import build_worker_summary, write_worker_summary
+from event_forwarding.processing.summary_spark import build_run_summary, write_run_summary
+from event_forwarding.file_sink.summary_worker import build_worker_summary, write_worker_summary
 
 A = "11111111-1111-1111-1111-111111111111"
 B = "22222222-2222-2222-2222-222222222222"

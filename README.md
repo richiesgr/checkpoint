@@ -25,7 +25,7 @@ Pinned in `requirements.txt`: `pyspark==4.3.0`, `PyYAML==6.0.4`, `kafka-python==
 Pinned in `requirements-dev.txt` (adds `-r requirements.txt`): `pytest==9.2.0`, `hypothesis==6.170.17`.
 Other installed packages (`py4j`, `pluggy`, `iniconfig`, `packaging`, `Pygments`, `colorama`, `sortedcontainers`) are transitive.
 
-**Kafka connector.** `event_forwarding/spark_session.py` (the session builder shared by the tests and both CLIs) sets `spark.jars.packages` to the connector above. Spark downloads it from Maven on first use, so the first Kafka run needs network access; later runs use the local Ivy cache. To run offline, download the connector jar and its dependencies and ship them instead (for example with `spark.jars`). Tests that are not marked `kafka` build the session without the connector and need no network.
+**Kafka connector.** `event_forwarding/common/spark_session.py` (the session builder shared by the tests and both CLIs) sets `spark.jars.packages` to the connector above. Spark downloads it from Maven on first use, so the first Kafka run needs network access; later runs use the local Ivy cache. To run offline, download the connector jar and its dependencies and ship them instead (for example with `spark.jars`). Tests that are not marked `kafka` build the session without the connector and need no network.
 
 **Windows.** Spark local mode on Windows needs `HADOOP_HOME` pointing to a folder with `bin\winutils.exe` and `hadoop.dll`. This machine uses `C:\hadoop`. Without it, writes can fail with `UnsatisfiedLinkError` or `winutils.exe` errors.
 
@@ -102,13 +102,13 @@ docker compose ps
 .\scripts\create-topics.ps1
 
 # Processing job: landing zone -> Kafka (sample/ holds events.jsonl, the only *.jsonl file there)
-.\.venv\Scripts\python.exe -m event_forwarding.cli_spark `
+.\.venv\Scripts\python.exe -m event_forwarding.processing.cli_spark `
     --config sample\config.yaml `
     --landing-zone sample `
     --checkpoint checkpoints\processing
 
 # File_Sink_Worker: Kafka -> JSONL files (trigger availableNow, drains delivery.file and exits)
-.\.venv\Scripts\python.exe -m event_forwarding.cli_file_sink_worker `
+.\.venv\Scripts\python.exe -m event_forwarding.file_sink.cli_file_sink_worker `
     --config sample\config.yaml `
     --checkpoint checkpoints\sink `
     --processing-checkpoint checkpoints\processing

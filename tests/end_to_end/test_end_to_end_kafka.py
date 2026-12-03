@@ -18,10 +18,10 @@ from pathlib import Path
 
 import pytest
 
-from event_forwarding.cli_file_sink_worker import run_worker
-from event_forwarding.config_model import load_config
-from event_forwarding.log_util import read_total_counters
-from event_forwarding.pipeline import run_processing
+from event_forwarding.file_sink.cli_file_sink_worker import run_worker
+from event_forwarding.common.config_model import load_config
+from event_forwarding.common.log_util import read_total_counters
+from event_forwarding.processing.pipeline import run_processing
 from tests.end_to_end import settings as s
 from tests.end_to_end.generator import generate
 from tests.end_to_end.kafka_helpers import end_offsets, read_since, starting_offsets_json

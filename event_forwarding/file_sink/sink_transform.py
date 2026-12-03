@@ -19,7 +19,7 @@ from pyspark.sql import DataFrame, Window
 from pyspark.sql import functions as F
 from pyspark.sql.types import StringType, StructField, StructType
 
-from event_forwarding.audit_spark import build_audit_rows
+from event_forwarding.common.audit_spark import build_audit_rows
 
 REASON_MALFORMED = "malformed_message"
 REASON_ISOLATION = "isolation_violation"

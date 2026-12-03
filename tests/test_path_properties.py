@@ -8,8 +8,8 @@ from pathlib import Path
 from hypothesis import HealthCheck, Phase, given, settings
 from hypothesis import strategies as st
 
-from event_forwarding.config_model import Config, Destination, KafkaSettings, Rule
-from event_forwarding.file_sink_write import process_micro_batch
+from event_forwarding.common.config_model import Config, Destination, KafkaSettings, Rule
+from event_forwarding.file_sink.file_sink_write import process_micro_batch
 
 A = "3f2b8c1e-7a4d-4e9b-9c1a-2d5e6f7a8b90"
 B = "7c9e6679-7425-40de-944b-e07fc1f90ae7"

@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from event_forwarding.audit_worker import (
+from event_forwarding.file_sink.audit_worker import (
     AuditWriteError,
     delivered_audit_rows,
     write_delivery_audit,

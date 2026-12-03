@@ -10,9 +10,9 @@ import os
 import sys
 from pathlib import Path
 
-from event_forwarding.config_model import ConfigError, load_config
-from event_forwarding.kafka_util import BrokerUnreachableError, require_broker
-from event_forwarding.log_util import configure_logging, get_logger
+from event_forwarding.common.config_model import ConfigError, load_config
+from event_forwarding.common.kafka_util import BrokerUnreachableError, require_broker
+from event_forwarding.common.log_util import configure_logging, get_logger
 
 log = get_logger(__name__)
 
@@ -57,8 +57,8 @@ def main(argv: list[str] | None = None) -> int:
     except (BrokerUnreachableError, ValueError) as exc:
         return _fail(str(exc))
 
-    from event_forwarding.pipeline import run_processing
-    from event_forwarding.spark_session import build_spark
+    from event_forwarding.processing.pipeline import run_processing
+    from event_forwarding.common.spark_session import build_spark
 
     spark = build_spark(app_name="event-forwarding-processing")
     try:

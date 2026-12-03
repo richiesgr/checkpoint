@@ -33,9 +33,9 @@ All Kafka tests share the topics `delivery.file` and `delivery.file.dlq`, and th
 ```bash
 docker compose up -d && docker compose ps
 scripts/create-topics.sh
-.venv/bin/python -m event_forwarding.cli_spark \
+.venv/bin/python -m event_forwarding.processing.cli_spark \
     --config sample/config.yaml --landing-zone sample --checkpoint checkpoints/processing
-.venv/bin/python -m event_forwarding.cli_file_sink_worker \
+.venv/bin/python -m event_forwarding.file_sink.cli_file_sink_worker \
     --config sample/config.yaml --checkpoint checkpoints/sink --processing-checkpoint checkpoints/processing
 scripts/inspect-topic.sh delivery.file
 scripts/inspect-topic.sh delivery.file.dlq 5 5000

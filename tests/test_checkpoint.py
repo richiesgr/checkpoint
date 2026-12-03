@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from event_forwarding.config_model import load_config
-from event_forwarding.pipeline import run_processing
+from event_forwarding.common.config_model import load_config
+from event_forwarding.processing.pipeline import run_processing
 
 ROOT = Path(__file__).resolve().parent.parent
 A = "3f2b8c1e-7a4d-4e9b-9c1a-2d5e6f7a8b90"

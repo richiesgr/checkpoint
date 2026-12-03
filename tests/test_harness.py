@@ -3,7 +3,7 @@ import sys
 
 import pyspark
 
-from event_forwarding.spark_session import kafka_package
+from event_forwarding.common.spark_session import kafka_package
 from tests.conftest import kafka_shaped_schema
 
 

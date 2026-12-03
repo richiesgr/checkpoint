@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from event_forwarding.pipeline import parse_events, route_events
+from event_forwarding.processing.pipeline import parse_events, route_events
 
 A = "3f2b8c1e-7a4d-4e9b-9c1a-2d5e6f7a8b90"
 B = "9a1c2d3e-4b5f-4a6b-8c7d-0e1f2a3b4c5d"

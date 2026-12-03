@@ -18,7 +18,7 @@ from pyspark.sql.types import (
     TimestampType,
 )
 
-from event_forwarding.spark_session import build_spark
+from event_forwarding.common.spark_session import build_spark
 
 # Same shape that spark.readStream.format("kafka").load() produces (design: Kafka_Shaped_Rows).
 kafka_shaped_schema = StructType(

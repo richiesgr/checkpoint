@@ -7,7 +7,7 @@ from collections import Counter
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from event_forwarding.sink_transform import sink_transform
+from event_forwarding.file_sink.sink_transform import sink_transform
 
 A = "3f2b8c1e-7a4d-4e9b-9c1a-2d5e6f7a8b90"
 B = "7c9e6679-7425-40de-944b-e07fc1f90ae7"

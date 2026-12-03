@@ -14,8 +14,8 @@ from collections import Counter
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from event_forwarding.config_model import parse_config
-from event_forwarding.pipeline import build_publish_ready
+from event_forwarding.common.config_model import parse_config
+from event_forwarding.processing.pipeline import build_publish_ready
 
 TENANT_A = str(uuid.UUID("3f2b8c1e-7a4d-4e9b-9c1a-2d5e6f7a8b90"))
 TENANT_B = str(uuid.UUID("9a1c5d2e-0b3f-4c6d-8e7a-1f2b3c4d5e6f"))

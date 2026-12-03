@@ -12,21 +12,21 @@ import pytest
 PKG_DIR = Path(__file__).resolve().parent.parent / "event_forwarding"
 
 EVENT_PATH_MODULES = [
-    "pipeline.py",
-    "isolation_guard.py",
-    "kafka_publish.py",
-    "audit_spark.py",
-    "summary_spark.py",
-    "envelope_schema.py",
-    "sink_transform.py",
-    "file_sink_write.py",
-    "audit_worker.py",
-    "summary_worker.py",
-    "cli_spark.py",
-    "cli_file_sink_worker.py",
-    "log_util.py",
+    "processing/pipeline.py",
+    "processing/isolation_guard.py",
+    "processing/kafka_publish.py",
+    "common/audit_spark.py",
+    "processing/summary_spark.py",
+    "processing/envelope_schema.py",
+    "file_sink/sink_transform.py",
+    "file_sink/file_sink_write.py",
+    "file_sink/audit_worker.py",
+    "file_sink/summary_worker.py",
+    "processing/cli_spark.py",
+    "file_sink/cli_file_sink_worker.py",
+    "common/log_util.py",
 ]
-ALLOW_LISTED = {"config_model.py"}
+ALLOW_LISTED = {"common/config_model.py"}
 
 BANNED_IMPORT_ROOTS = {"pandas", "pyarrow"}
 BANNED_METHOD_CALLS = {"collect", "toPandas", "take", "head"}
@@ -85,7 +85,7 @@ def test_event_path_modules_have_no_banned_constructs():
 
 
 def test_config_model_is_the_only_allow_listed_module():
-    assert ALLOW_LISTED == {"config_model.py"}
+    assert ALLOW_LISTED == {"common/config_model.py"}
     assert not ALLOW_LISTED & set(EVENT_PATH_MODULES)
 
 

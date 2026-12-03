@@ -6,8 +6,8 @@ import sys
 import pytest
 from pyspark.sql import Row
 
-from event_forwarding.audit_spark import AUDIT_FIELDS, build_audit_rows, write_processing_audit
-from event_forwarding.kafka_publish import add_publish_columns
+from event_forwarding.common.audit_spark import AUDIT_FIELDS, build_audit_rows, write_processing_audit
+from event_forwarding.processing.kafka_publish import add_publish_columns
 
 TENANT = "3f2b8c1e-7a4d-4e9b-9c1a-2d5e6f7a8b90"
 
