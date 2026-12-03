@@ -25,68 +25,36 @@ Entry point: `python -m event_forwarding.cli_spark`.
 
 ```mermaid
 flowchart TD
-    LZ[/"Landing zone<br/>*.jsonl, all tenants, all products"/]
-    CFG[/"config.yaml"/]
-
-    subgraph CLI["cli_spark.py"]
-        MAIN["main()<br/>parse args, exit codes"]
-    end
-
-    subgraph SHARED["Shared helpers"]
-        CM["config_model.py<br/>load_config, Config<br/>build_rules_df<br/>build_destination_owner_df"]
-        SS["spark_session.py<br/>build_spark"]
-        KU["kafka_util.py<br/>require_broker"]
-        LU["log_util.py"]
-    end
-
-    subgraph PIPE["pipeline.py"]
-        RUN["run_processing()<br/>readStream text + foreachBatch<br/>trigger availableNow"]
-        PB["process_batch()"]
-        BPR["build_publish_ready()"]
-        PARSE["parse_events()<br/>valid / rejected"]
-        ROUTE["route_events()<br/>default deny, exact match<br/>fan-out per rule"]
-        SHAPE["shape_events()<br/>include list + constants"]
-        KBS["kafka_batch_sink()<br/>df.write.format kafka"]
-    end
-
-    ES["envelope_schema.py<br/>fields, reason codes"]
-    IG["isolation_guard.py<br/>apply_isolation_guard<br/>LAYER 1: owner + rule anti-join"]
-    KP["kafka_publish.py<br/>add_publish_columns<br/>topic_for_kind<br/>key = tenant|destination"]
-    AS["audit_spark.py<br/>build_audit_rows<br/>write_processing_audit"]
-    SSUM["summary_spark.py<br/>build_run_summary<br/>write_run_summary"]
-
-    KAFKA[("Kafka<br/>delivery.file<br/>see graph 2")]
-    REJ[/"rejected/<br/>JSON Lines"/]
+    LZ[/"Landing zone<br/>*.jsonl"/]
+    RUN["run_processing<br/>readStream + foreachBatch"]
+    PARSE["1. parse_events"]
+    ROUTE["2. route_events"]
+    SHAPE["3. shape_events"]
+    IG["4. apply_isolation_guard<br/>LAYER 1"]
+    KP["5. add_publish_columns"]
+    KBS["kafka_batch_sink"]
+    KAFKA[("Kafka<br/>delivery.file")]
+    REJ[/"rejected/"/]
     AUD[/"audit/processing/"/]
     SUM[/"audit/run_summary/"/]
+    LZ --> RUN --> PARSE --> ROUTE --> SHAPE --> IG --> KP --> KBS --> KAFKA
+    PARSE -- "rejected" --> REJ
+    PARSE -- "rejected" --> AUD
+    ROUTE -- "dropped" --> AUD
+    IG -- "violation" --> AUD
+    KBS -.-> SUM
+```
 
-    MAIN --> CM
-    MAIN --> KU
-    MAIN --> SS
-    MAIN --> LU
-    MAIN --> RUN
-    CFG --> CM
-    LZ --> RUN
-    RUN --> PB
-    PB --> BPR
-    BPR --> PARSE
-    PARSE --> ES
-    BPR --> ROUTE
-    BPR --> SHAPE
-    BPR --> IG
-    BPR --> KP
-    BPR -. "rules_df, owner_df" .-> CM
-    ROUTE -- "routed rows" --> SHAPE
-    SHAPE -- "shaped rows" --> IG
-    IG -- "guarded rows" --> KP
-    PB -- "topic, key, value" --> KBS
-    KBS --> KAFKA
-    PB -- "rejected rows" --> REJ
-    ROUTE -- "dropped rows" --> AS
-    IG -- "isolation_violation rows" --> AS
-    PARSE -- "rejected rows" --> AS
-    PB --> AS --> AUD
-    PB --> SSUM --> SUM
+Startup, before the stream runs:
+
+```mermaid
+flowchart TD
+    MAIN["cli_spark.main"]
+    CM["config_model<br/>load_config"]
+    KU["kafka_util<br/>require_broker"]
+    SS["spark_session<br/>build_spark"]
+    RUN["pipeline.run_processing"]
+    MAIN --> CM --> KU --> SS --> RUN
 ```
 
 ### Reading graph 1
@@ -115,45 +83,35 @@ Entry point: `python -m event_forwarding.cli_file_sink_worker`.
 Topics are shared by destination kind. Tenant, product and destination go in the key and value, never in a topic name (75,000+ topics would break the broker).
 
 ```mermaid
-flowchart LR
-    SP["Processing job<br/>kafka_publish.TOPIC_BY_KIND"]
+flowchart TD
+    SP["Processing job"]
+    DF[("delivery.file<br/>3 partitions")]
+    FW["File_Sink_Worker"]
+    DLQ[("delivery.file.dlq<br/>header: reason")]
+    SP --> DF --> FW
+    FW -- "malformed<br/>violation<br/>write_failed" --> DLQ
+```
 
-    subgraph BUILT["BUILT (local docker compose, scripts/create-topics.sh)"]
-        DF[("delivery.file<br/>3 partitions<br/>key tenant|destination")]
-        DLQ[("delivery.file.dlq<br/>1 partition<br/>header: reason")]
-    end
+Designed only (not built):
 
-    subgraph DESIGNED["DESIGNED ONLY (docs/design.md)"]
-        DH[("delivery.http")]
-        DS[("delivery.syslog")]
-        R1[("retry.1m")]
-        R2[("retry.10m")]
-        R3[("retry.1h")]
-        DLQ2[("DLQ per kind<br/>after 24 h")]
-        DT[("dedicated topic<br/>for top tenants")]
-    end
-
-    FW["File_Sink_Worker<br/>(Spark, graph 2b)"]
-    HW["HTTP consumer<br/>Kafka Connect / SinkTask"]
-    SW["Syslog consumer<br/>Parallel Consumer"]
-
-    SP -- "kind = file" --> DF
-    SP -.-> DH
-    SP -.-> DS
-    SP -.-> DT
-
-    DF --> FW
-    FW -- "malformed_message<br/>isolation_violation<br/>write_failed" --> DLQ
-
-    DH -.-> HW
-    DS -.-> SW
-    HW -. "408, 429, 5xx, timeout<br/>or breaker open" .-> R1
-    R1 -. "still failing" .-> R2
-    R2 -. "still failing" .-> R3
-    R3 -. "after 24 h" .-> DLQ2
-    HW -. "other 4xx, bad message" .-> DLQ2
+```mermaid
+flowchart TD
+    SP["Processing job"]
+    DH[("delivery.http")]
+    DS[("delivery.syslog")]
+    HW["HTTP consumer"]
+    SW["Syslog consumer"]
+    R1[("retry.1m")]
+    R2[("retry.10m")]
+    R3[("retry.1h")]
+    DLQ[("DLQ per kind")]
+    SP -.-> DH -.-> HW
+    SP -.-> DS -.-> SW
+    HW -. "5xx, 429, timeout" .-> R1
     SW -. "failure" .-> R1
-    SW -. "message over 8 KB" .-> DLQ2
+    R1 -.-> R2 -.-> R3
+    R3 -. "after 24 h" .-> DLQ
+    HW -. "other 4xx" .-> DLQ
 ```
 
 | Topic | Status | Written by | Read by | Purpose |
@@ -191,61 +149,36 @@ HTTP and syslog destinations belong to customers, so they fail often and for lon
 ```mermaid
 flowchart TD
     KIN[("delivery.file")]
+    RW["run_worker<br/>readStream kafka"]
+    PMB["process_micro_batch"]
+    ST["sink_transform<br/>LAYER 2"]
+    WD["_write_destination<br/>LAYER 3"]
+    OUT[/"output/tenant/destination/"/]
+    KDP["kafka_dlq_publisher"]
     KDLQ[("delivery.file.dlq")]
-    CFG[/"config.yaml"/]
-
-    subgraph CLI["cli_file_sink_worker.py"]
-        MAIN["main()"]
-        RW["run_worker()<br/>readStream kafka<br/>foreachBatch + availableNow<br/>failOnDataLoss=false"]
-        RA["_run_audit()"]
-    end
-
-    subgraph SHARED["Shared helpers"]
-        CM["config_model.py<br/>Config, build_destination_owner_df<br/>destination_output_dir"]
-        SS["spark_session.py"]
-        KU["kafka_util.py"]
-        LU["log_util.py"]
-    end
-
-    subgraph WRITE["file_sink_write.py"]
-        PMB["process_micro_batch()"]
-        WD["_write_destination()<br/>Spark text write to .tmp<br/>then os.replace to final name<br/>LAYER 3: path from config"]
-        JL["_jsonl_line()"]
-        KDP["kafka_dlq_publisher()<br/>adds reason header"]
-    end
-
-    ST["sink_transform.py<br/>sink_transform()<br/>LAYER 2: owner + key check<br/>deterministic file_name"]
-    AS["audit_spark.py<br/>build_audit_rows"]
-    AW["audit_worker.py<br/>delivered_audit_rows<br/>write_delivery_audit"]
-    SW["summary_worker.py<br/>build_worker_summary<br/>write_worker_summary"]
-
-    OUT[/"output/&lt;tenant&gt;/&lt;destination&gt;/<br/>*.jsonl"/]
+    AW["audit_worker"]
     AUD[/"audit/delivery/"/]
+    SW["summary_worker"]
     SUM[/"audit/worker_summary/"/]
-
-    MAIN --> CM
-    MAIN --> KU
-    MAIN --> SS
-    MAIN --> LU
-    MAIN --> RW
-    CFG --> CM
-    KIN --> RW
-    RW --> PMB
-    PMB --> ST
-    PMB -. "owner_df" .-> CM
-    ST --> AS
-    ST -- "deliverable_df" --> WD
-    WD --> JL
-    WD -- "output dir" --> CM
-    WD --> OUT
-    ST -- "dlq_df: malformed, isolation" --> KDP
-    WD -- "on failure: rows as write_failed" --> KDP
+    KIN --> RW --> PMB --> ST
+    ST -- "deliverable" --> WD --> OUT
+    ST -- "bad rows" --> KDP
+    WD -- "write failed" --> KDP
     KDP --> KDLQ
-    PMB --> AW
-    AW --> AS
-    AW --> AUD
-    RW --> RA --> SW --> SUM
-    RA -. "reads" .-> AUD
+    PMB --> AW --> AUD
+    AUD -.-> SW --> SUM
+```
+
+Startup, before the stream runs:
+
+```mermaid
+flowchart TD
+    MAIN["cli_file_sink_worker.main"]
+    CM["config_model<br/>owner_df, output dir"]
+    KU["kafka_util<br/>require_broker"]
+    SS["spark_session<br/>build_spark"]
+    RW["run_worker"]
+    MAIN --> CM --> KU --> SS --> RW
 ```
 
 ### Reading graph 2b
